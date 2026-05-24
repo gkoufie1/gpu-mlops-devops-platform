@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow-tracking
+  namespace: ml-platform
+  labels:
+    app: mlflow-tracking
+spec:
+  selector:
+    app: mlflow-tracking
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+  type: ClusterIP

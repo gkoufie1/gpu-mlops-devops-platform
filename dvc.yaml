@@ -1,0 +1,18 @@
+stages:
+  train:
+    cmd: python docker/training-app/train.py
+    deps:
+      - docker/training-app/train.py
+      - docker/training-app/requirements.txt
+    params:
+      - params.yaml:
+          - n_estimators
+          - max_depth
+          - random_state
+    metrics:
+      - metrics/train_metrics.json:
+          cache: false
+    outs:
+      - models/iris-classifier:
+          cache: true
+          push: true

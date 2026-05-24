@@ -1,0 +1,50 @@
+# GPU NodePool — scaled to zero by default. Uncomment usage when running GPU workloads.
+# Karpenter will automatically provision GPU nodes when pods with nvidia.com/gpu limits are pending.
+apiVersion: karpenter.sh/v1beta1
+kind: NodePool
+metadata:
+  name: gpu-workers
+spec:
+  template:
+    metadata:
+      labels:
+        role: gpu-worker
+        accelerator: nvidia
+        karpenter-managed: "true"
+    spec:
+      nodeClassRef:
+        apiVersion: karpenter.k8s.aws/v1beta1
+        kind: EC2NodeClass
+        name: gpu
+
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: [spot, on-demand]
+        - key: karpenter.k8s.aws/instance-family
+          operator: In
+          values: [g4dn, g5, p3]
+        - key: karpenter.k8s.aws/instance-size
+          operator: In
+          values: [xlarge, 2xlarge, 4xlarge]
+        - key: kubernetes.io/arch
+          operator: In
+          values: [amd64]
+        - key: topology.kubernetes.io/zone
+          operator: In
+          values: [us-east-1a, us-east-1b]
+
+      taints:
+        - key: nvidia.com/gpu
+          value: "true"
+          effect: NoSchedule
+
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 5m      # Reclaim GPU nodes aggressively when idle
+    expireAfter: 168h         # 7-day max — force AMI refresh weekly
+
+  limits:
+    cpu: "64"
+    memory: 256Gi
+    nvidia.com/gpu: "8"

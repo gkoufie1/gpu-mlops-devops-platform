@@ -1,0 +1,150 @@
+# Default-deny all ingress and egress within ml-platform, then allow selectively.
+# This replaces the original permissive allow-all-namespaces ingress policy.
+---
+# Default deny all ingress + egress for the namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: ml-platform
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Allow inference API to accept traffic from anywhere in the cluster (LoadBalancer/Ingress)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-inference-ingress
+  namespace: ml-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: ml-inference-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# Allow inference API to reach external services (model downloads, etc.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-inference-egress
+  namespace: ml-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: ml-inference-api
+  policyTypes:
+    - Egress
+  egress:
+    - to: []    # DNS
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to: []    # HTTPS (ECR, S3, Secrets Manager)
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:       # MLflow tracking server
+        - podSelector:
+            matchLabels:
+              app: mlflow-tracking
+      ports:
+        - protocol: TCP
+          port: 5000
+---
+# Allow training jobs to reach MLflow + S3 + ECR
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-training-egress
+  namespace: ml-platform
+spec:
+  podSelector:
+    matchLabels:
+      job-name: ml-training-job
+  policyTypes:
+    - Egress
+  egress:
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - podSelector:
+            matchLabels:
+              app: mlflow-tracking
+      ports:
+        - protocol: TCP
+          port: 5000
+---
+# Allow MLflow to accept traffic from inference + training pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mlflow-ingress
+  namespace: ml-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: mlflow-tracking
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ml-inference-api
+        - podSelector: {}    # All pods in ml-platform (training jobs have generated labels)
+      ports:
+        - protocol: TCP
+          port: 5000
+---
+# Allow MLflow egress to S3 (artifact storage)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mlflow-egress
+  namespace: ml-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: mlflow-tracking
+  policyTypes:
+    - Egress
+  egress:
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 443

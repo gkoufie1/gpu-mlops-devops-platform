@@ -1,0 +1,86 @@
+{
+  "__inputs": [{ "name": "DS_PROMETHEUS", "label": "Prometheus", "type": "datasource", "pluginId": "prometheus" }],
+  "__requires": [{ "type": "grafana", "id": "grafana", "name": "Grafana", "version": "10.0.0" }],
+  "title": "GPU MLOps — GPU Metrics (DCGM)",
+  "uid": "gpu-mlops-gpu",
+  "tags": ["gpu", "mlops", "dcgm"],
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "GPU Utilization %",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "avg(DCGM_FI_DEV_GPU_UTIL)", "legendFormat": "avg GPU util" }],
+      "fieldConfig": { "defaults": { "unit": "percent", "thresholds": { "steps": [
+        { "color": "green", "value": null },
+        { "color": "yellow", "value": 70 },
+        { "color": "red", "value": 90 }
+      ]}}}
+    },
+    {
+      "id": 2, "type": "stat", "title": "GPU Memory Used %",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "avg((DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE)) * 100)", "legendFormat": "mem used" }],
+      "fieldConfig": { "defaults": { "unit": "percent", "thresholds": { "steps": [
+        { "color": "green", "value": null },
+        { "color": "yellow", "value": 75 },
+        { "color": "red", "value": 90 }
+      ]}}}
+    },
+    {
+      "id": 3, "type": "stat", "title": "GPU Temperature (°C)",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "max(DCGM_FI_DEV_GPU_TEMP)", "legendFormat": "max temp" }],
+      "fieldConfig": { "defaults": { "unit": "celsius", "thresholds": { "steps": [
+        { "color": "green", "value": null },
+        { "color": "yellow", "value": 80 },
+        { "color": "red", "value": 90 }
+      ]}}}
+    },
+    {
+      "id": 4, "type": "stat", "title": "GPU Power Draw (W)",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(DCGM_FI_DEV_POWER_USAGE)", "legendFormat": "total power" }],
+      "fieldConfig": { "defaults": { "unit": "watt", "thresholds": { "steps": [
+        { "color": "green", "value": null },
+        { "color": "yellow", "value": 200 },
+        { "color": "red", "value": 280 }
+      ]}}}
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "GPU Utilization Over Time",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "DCGM_FI_DEV_GPU_UTIL", "legendFormat": "GPU {{gpu}} — {{instance}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }}
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "GPU Memory Utilization Over Time",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "(DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE)) * 100", "legendFormat": "GPU {{gpu}} mem %" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }}
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "GPU Temperature",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "DCGM_FI_DEV_GPU_TEMP", "legendFormat": "GPU {{gpu}} — {{instance}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "celsius" },
+        "overrides": [{ "matcher": { "id": "byName", "options": "threshold" },
+          "properties": [{ "id": "custom.lineStyle", "value": { "dash": [10,10], "fill": "dash" }}]}]
+      }
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "GPU Power Draw",
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "DCGM_FI_DEV_POWER_USAGE", "legendFormat": "GPU {{gpu}} — {{instance}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "watt" }}
+    }
+  ]
+}

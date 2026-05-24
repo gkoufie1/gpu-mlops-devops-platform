@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow-tracking
+  namespace: ml-platform
+  labels:
+    app: mlflow-tracking
+    version: "2.12"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mlflow-tracking
+  template:
+    metadata:
+      labels:
+        app: mlflow-tracking
+        version: "2.12"
+    spec:
+      serviceAccountName: ml-platform-sa    # IRSA — S3 access for artifact store
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: mlflow
+          image: ghcr.io/mlflow/mlflow:v2.12.1
+          args:
+            - mlflow
+            - server
+            - --host=0.0.0.0
+            - --port=5000
+            - --default-artifact-root=$(ARTIFACT_ROOT)
+            - --backend-store-uri=sqlite:///mlflow/mlflow.db
+            - --serve-artifacts
+
+          ports:
+            - containerPort: 5000
+
+          env:
+            - name: ARTIFACT_ROOT
+              value: "s3://$(S3_ARTIFACT_BUCKET)/mlflow"
+            - name: S3_ARTIFACT_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: training-job-secrets
+                  key: S3_ARTIFACT_BUCKET
+            - name: MLFLOW_TRACKING_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-tracking-secrets
+                  key: MLFLOW_TRACKING_USERNAME
+            - name: MLFLOW_TRACKING_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-tracking-secrets
+                  key: MLFLOW_TRACKING_PASSWORD
+
+          volumeMounts:
+            - name: mlflow-db
+              mountPath: /mlflow
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "2Gi"
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false    # MLflow writes SQLite DB to volume
+            runAsNonRoot: true
+            capabilities:
+              drop: [ALL]
+
+      volumes:
+        - name: mlflow-db
+          persistentVolumeClaim:
+            claimName: mlflow-artifacts

@@ -1,0 +1,51 @@
+# VPA in Recommendation mode only — does not auto-evict pods, just surfaces right-sizing suggestions.
+# Switch updateMode to Auto after validating recommendations in staging.
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: ml-training-job-vpa
+  namespace: ml-platform
+spec:
+  targetRef:
+    apiVersion: batch/v1
+    kind: Job
+    name: ml-training-job
+
+  updatePolicy:
+    updateMode: "Off"    # Recommendation only
+
+  resourcePolicy:
+    containerPolicies:
+      - containerName: trainer
+        minAllowed:
+          cpu: 100m
+          memory: 128Mi
+        maxAllowed:
+          cpu: "8"
+          memory: 32Gi
+        controlledResources: [cpu, memory]
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: ml-inference-api-vpa
+  namespace: ml-platform
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ml-inference-api
+
+  updatePolicy:
+    updateMode: "Off"    # Don't use with HPA on the same resource
+
+  resourcePolicy:
+    containerPolicies:
+      - containerName: api
+        minAllowed:
+          cpu: 100m
+          memory: 128Mi
+        maxAllowed:
+          cpu: "4"
+          memory: 4Gi
+        controlledResources: [cpu, memory]

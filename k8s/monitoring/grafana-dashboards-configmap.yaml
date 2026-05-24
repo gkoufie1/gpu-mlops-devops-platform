@@ -1,0 +1,16 @@
+# Loads Grafana dashboards automatically via the kube-prometheus-stack sidecar.
+# The sidecar watches ConfigMaps labeled grafana_dashboard=1 in any namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gpu-mlops-grafana-dashboards
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  gpu-metrics.json: |
+    # Inline content replaced at deploy time — see k8s/monitoring/grafana-dashboard-gpu.json
+    # Run: kubectl create configmap gpu-mlops-grafana-dashboards \
+    #        --from-file=gpu-metrics.json=k8s/monitoring/grafana-dashboard-gpu.json \
+    #        --from-file=ml-platform.json=k8s/monitoring/grafana-dashboard-ml-platform.json \
+    #        -n monitoring --dry-run=client -o yaml | kubectl apply -f -

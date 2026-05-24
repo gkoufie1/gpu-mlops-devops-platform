@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ml-inference-api-pdb
+  namespace: ml-platform
+spec:
+  minAvailable: 1       # Always keep at least 1 pod during voluntary disruptions
+  selector:
+    matchLabels:
+      app: ml-inference-api

@@ -1,0 +1,87 @@
+# OPA Gatekeeper constraints — admission control in-cluster.
+# Install Gatekeeper first:
+#   helm repo add gatekeeper https://open-policy-agent.github.io/gatekeeper/charts
+#   helm install gatekeeper gatekeeper/gatekeeper -n gatekeeper-system --create-namespace
+#
+# Each constraint requires a ConstraintTemplate (CRD) to be applied first.
+# Templates are in k8s/security/gatekeeper-templates/ (create separately or use the Gatekeeper library).
+---
+# Block containers that request host namespaces
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sPSPHostNamespace
+metadata:
+  name: deny-host-namespaces
+spec:
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: [Pod]
+    excludedNamespaces:
+      - kube-system
+      - karpenter
+---
+# Require all containers to have resource limits
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sRequiredResources
+metadata:
+  name: require-resource-limits
+spec:
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: [Pod]
+    excludedNamespaces:
+      - kube-system
+  parameters:
+    limits: [cpu, memory]
+    requests: [cpu, memory]
+---
+# Deny privileged containers
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sPSPPrivilegedContainer
+metadata:
+  name: deny-privileged-containers
+spec:
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: [Pod]
+    excludedNamespaces:
+      - kube-system
+---
+# Require non-root user
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sPSPAllowedUsers
+metadata:
+  name: require-non-root-user
+spec:
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: [Pod]
+    namespaces:
+      - ml-platform
+      - external-secrets
+  parameters:
+    runAsUser:
+      rule: MustRunAsNonRoot
+---
+# Restrict allowed image registries
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sAllowedRepos
+metadata:
+  name: allowed-image-repos
+spec:
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: [Pod]
+    namespaces:
+      - ml-platform
+  parameters:
+    repos:
+      - "ghcr.io/mlflow/"
+      - "nvcr.io/nvidia/"
+      - "quay.io/prometheus/"
+      # Replace with your actual ECR account ID:
+      - "ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/gpu-mlops/"

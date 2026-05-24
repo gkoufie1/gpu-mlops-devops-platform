@@ -1,0 +1,49 @@
+# Daily backup of ml-platform namespace (PVCs, secrets, ConfigMaps, deployments).
+# Retention: 7 daily, 4 weekly snapshots = 28 days max.
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: ml-platform-daily
+  namespace: velero
+spec:
+  schedule: "0 2 * * *"    # 02:00 UTC daily
+  useOwnerReferencesInBackup: false
+  template:
+    includedNamespaces:
+      - ml-platform
+    excludedResources:
+      - events
+      - events.events.k8s.io
+    snapshotVolumes: true
+    storageLocation: default
+    volumeSnapshotLocations:
+      - default
+    ttl: 168h    # 7 days
+    metadata:
+      labels:
+        schedule: daily
+        team: platform
+---
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: ml-platform-weekly
+  namespace: velero
+spec:
+  schedule: "0 3 * * 0"    # 03:00 UTC every Sunday
+  useOwnerReferencesInBackup: false
+  template:
+    includedNamespaces:
+      - ml-platform
+      - monitoring
+      - external-secrets
+      - argocd
+    snapshotVolumes: true
+    storageLocation: default
+    volumeSnapshotLocations:
+      - default
+    ttl: 672h    # 28 days
+    metadata:
+      labels:
+        schedule: weekly
+        team: platform

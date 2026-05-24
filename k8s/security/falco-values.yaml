@@ -1,0 +1,73 @@
+# Falco Helm values for runtime threat detection.
+# Install:
+#   helm repo add falcosecurity https://falcosecurity.github.io/charts
+#   helm install falco falcosecurity/falco \
+#     --namespace falco --create-namespace \
+#     -f k8s/security/falco-values.yaml
+driver:
+  kind: modern_ebpf    # No kernel module required — works on EKS Nitro instances
+
+falco:
+  rules_file:
+    - /etc/falco/falco_rules.yaml
+    - /etc/falco/falco_rules.local.yaml
+    - /etc/falco/k8s_audit_rules.yaml
+    - /etc/falco/rules.d
+
+  json_output: true
+  log_stderr: true
+  log_level: info
+
+  # GPU MLOps custom rules
+  rules_inline: |
+    - rule: Unexpected outbound connection from ML training pod
+      desc: Training jobs should only connect to MLflow and S3
+      condition: >
+        outbound and
+        k8s.pod.label.job-name = "ml-training-job" and
+        not (fd.sport in (443, 5000, 53))
+      output: >
+        Unexpected connection from training pod
+        (user=%user.name pod=%k8s.pod.name dest=%fd.rip:%fd.rport)
+      priority: WARNING
+      tags: [mlops, network]
+
+    - rule: Shell in inference API container
+      desc: Inference containers should not spawn interactive shells
+      condition: >
+        spawned_process and
+        k8s.pod.label.app = "ml-inference-api" and
+        proc.name in (bash, sh, zsh, dash)
+      output: >
+        Shell spawned in inference pod
+        (user=%user.name pod=%k8s.pod.name shell=%proc.name parent=%proc.pname)
+      priority: WARNING
+      tags: [mlops, shell]
+
+    - rule: Sensitive file access in ML platform
+      desc: Access to /etc/passwd or /etc/shadow in ML pods
+      condition: >
+        open_read and
+        k8s.ns.name = "ml-platform" and
+        fd.name in (/etc/passwd, /etc/shadow, /etc/sudoers)
+      output: >
+        Sensitive file read in ml-platform
+        (user=%user.name pod=%k8s.pod.name file=%fd.name)
+      priority: ERROR
+      tags: [mlops, sensitive-files]
+
+falcosidekick:
+  enabled: true
+  config:
+    slack:
+      webhookurl: ""    # Set via K8s secret or Helm --set
+      channel: "#gpu-mlops-alerts-critical"
+      minimumpriority: warning
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi

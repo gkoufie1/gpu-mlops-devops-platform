@@ -1,0 +1,116 @@
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: gpu-mlops-devops-platform
+  region: us-east-1
+  version: "1.29"
+  tags:
+    Project: gpu-mlops-devops-platform
+    ManagedBy: eksctl
+    Environment: dev
+
+iam:
+  withOIDC: true  # Required for IRSA
+
+availabilityZones:
+  - us-east-1a
+  - us-east-1b
+  - us-east-1c
+
+managedNodeGroups:
+  # System node group — on-demand, always-on for cluster-critical workloads
+  - name: cpu-system
+    instanceType: t3.medium
+    desiredCapacity: 2
+    minSize: 1
+    maxSize: 3
+    volumeSize: 30
+    availabilityZones: [us-east-1a, us-east-1b, us-east-1c]
+    labels:
+      role: system
+    tags:
+      k8s.io/cluster-autoscaler/enabled: "true"
+      k8s.io/cluster-autoscaler/gpu-mlops-devops-platform: "owned"
+    iam:
+      attachPolicyARNs:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  # CPU worker spot group — general workloads, burst capacity
+  - name: cpu-workers-spot
+    instanceTypes: [t3.large, t3a.large, t3.xlarge, m5.large, m5a.large]
+    spot: true
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 10
+    volumeSize: 30
+    availabilityZones: [us-east-1a, us-east-1b, us-east-1c]
+    labels:
+      role: worker
+      spot: "true"
+    taints:
+      - key: spot
+        value: "true"
+        effect: PreferNoSchedule
+    tags:
+      k8s.io/cluster-autoscaler/enabled: "true"
+      k8s.io/cluster-autoscaler/gpu-mlops-devops-platform: "owned"
+    iam:
+      attachPolicyARNs:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  # GPU node group — uncomment when ready for GPU workloads (generates AWS charges)
+  # - name: gpu-workers
+  #   instanceTypes: [g4dn.xlarge, g5.xlarge]
+  #   spot: true
+  #   desiredCapacity: 0
+  #   minSize: 0
+  #   maxSize: 4
+  #   volumeSize: 100
+  #   availabilityZones: [us-east-1a, us-east-1b]
+  #   amiFamily: AmazonLinux2
+  #   labels:
+  #     role: gpu-worker
+  #     accelerator: nvidia
+  #   taints:
+  #     - key: nvidia.com/gpu
+  #       value: "true"
+  #       effect: NoSchedule
+  #   tags:
+  #     k8s.io/cluster-autoscaler/enabled: "true"
+  #     k8s.io/cluster-autoscaler/gpu-mlops-devops-platform: "owned"
+  #     karpenter.sh/discovery: gpu-mlops-devops-platform
+  #   iam:
+  #     attachPolicyARNs:
+  #       - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+  #       - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+  #       - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+  #       - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+addons:
+  - name: vpc-cni
+    version: latest
+  - name: coredns
+    version: latest
+  - name: kube-proxy
+    version: latest
+  - name: aws-ebs-csi-driver
+    version: latest
+  - name: aws-efs-csi-driver
+    version: latest
+
+cloudWatch:
+  clusterLogging:
+    enableTypes:
+      - api
+      - audit
+      - authenticator
+      - controllerManager
+      - scheduler
+    logRetentionInDays: 30

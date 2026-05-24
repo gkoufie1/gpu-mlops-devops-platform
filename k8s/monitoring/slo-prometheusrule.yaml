@@ -1,0 +1,103 @@
+# SLO: Inference API availability 99.5% over 28d rolling window.
+# SLO: P99 latency <= 500ms for 95% of 5-minute windows.
+#
+# Recording rules pre-compute burn rates used by multi-window alerting.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ml-inference-slo
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+
+  # -----------------------------------------------------------------------
+  # Availability SLO — error budget burn rate (multi-window)
+  # -----------------------------------------------------------------------
+  - name: slo.availability.recording
+    interval: 30s
+    rules:
+      # Ratio of successful requests (non-5xx) over 1m / 5m / 1h / 6h
+      - record: job:ml_inference_request_success_rate:1m
+        expr: |
+          sum(rate(http_requests_total{job="ml-inference-api",status!~"5.."}[1m]))
+          / sum(rate(http_requests_total{job="ml-inference-api"}[1m]))
+
+      - record: job:ml_inference_request_success_rate:5m
+        expr: |
+          sum(rate(http_requests_total{job="ml-inference-api",status!~"5.."}[5m]))
+          / sum(rate(http_requests_total{job="ml-inference-api"}[5m]))
+
+      - record: job:ml_inference_request_success_rate:1h
+        expr: |
+          sum(rate(http_requests_total{job="ml-inference-api",status!~"5.."}[1h]))
+          / sum(rate(http_requests_total{job="ml-inference-api"}[1h]))
+
+      - record: job:ml_inference_request_success_rate:6h
+        expr: |
+          sum(rate(http_requests_total{job="ml-inference-api",status!~"5.."}[6h]))
+          / sum(rate(http_requests_total{job="ml-inference-api"}[6h]))
+
+  - name: slo.availability.alerts
+    rules:
+      # Fast burn: >14.4x burn rate over 1h AND 5m windows (page immediately)
+      - alert: InferenceAvailabilitySLOFastBurn
+        expr: |
+          (1 - job:ml_inference_request_success_rate:1m) > (14.4 * (1 - 0.995))
+          AND
+          (1 - job:ml_inference_request_success_rate:5m) > (14.4 * (1 - 0.995))
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability
+          team: mlops
+        annotations:
+          summary: "Inference SLO fast burn: consuming error budget 14.4x rate"
+          description: "Error rate {{ $value | humanizePercentage }}. 1h budget will be exhausted in ~5m."
+
+      # Slow burn: >6x burn rate over 6h AND 1h windows (ticket)
+      - alert: InferenceAvailabilitySLOSlowBurn
+        expr: |
+          (1 - job:ml_inference_request_success_rate:1h) > (6 * (1 - 0.995))
+          AND
+          (1 - job:ml_inference_request_success_rate:6h) > (6 * (1 - 0.995))
+        for: 15m
+        labels:
+          severity: warning
+          slo: availability
+          team: mlops
+        annotations:
+          summary: "Inference SLO slow burn: consuming error budget at 6x rate"
+          description: "Sustained elevated error rate over 6h window."
+
+  # -----------------------------------------------------------------------
+  # Latency SLO — P99 <= 500ms
+  # -----------------------------------------------------------------------
+  - name: slo.latency.recording
+    interval: 30s
+    rules:
+      - record: job:ml_inference_latency_p99:5m
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(http_request_duration_seconds_bucket{job="ml-inference-api"}[5m])) by (le)
+          )
+
+      - record: job:ml_inference_latency_p99:1h
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(http_request_duration_seconds_bucket{job="ml-inference-api"}[1h])) by (le)
+          )
+
+  - name: slo.latency.alerts
+    rules:
+      - alert: InferenceLatencySLOBreach
+        expr: job:ml_inference_latency_p99:5m > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          slo: latency
+          team: mlops
+        annotations:
+          summary: "Inference P99 latency SLO breach (>500ms)"
+          description: "Current P99: {{ $value | humanizeDuration }}. SLO target: 500ms."

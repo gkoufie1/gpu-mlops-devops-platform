@@ -1,0 +1,121 @@
+# -----------------------------------------------------------------------
+# ServiceAccount: ml-platform-sa
+# Used by: inference pods, training jobs, MLflow
+# AWS permissions: via IRSA annotation (set by irsa-setup.sh or Terraform)
+# -----------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ml-platform-sa
+  namespace: ml-platform
+  annotations:
+    # Populated by irsa-setup.sh or Terraform output irsa_ml_platform_role_arn
+    eks.amazonaws.com/role-arn: "arn:aws:iam::ACCOUNT_ID:role/MLPlatformPodRole-gpu-mlops-devops-platform"
+    eks.amazonaws.com/token-expiration: "86400"
+---
+# -----------------------------------------------------------------------
+# Read-only SA for CI/CD tooling and monitoring scraping
+# -----------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ml-platform-reader
+  namespace: ml-platform
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ml-platform-readonly
+  namespace: ml-platform
+rules:
+  - apiGroups: ["", "apps", "batch"]
+    resources: [pods, services, deployments, jobs, events, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ml-platform-readonly-binding
+  namespace: ml-platform
+subjects:
+  - kind: ServiceAccount
+    name: ml-platform-reader
+    namespace: ml-platform
+roleRef:
+  kind: Role
+  name: ml-platform-readonly
+  apiGroup: rbac.authorization.k8s.io
+---
+# -----------------------------------------------------------------------
+# Role for ml-platform-sa: pods can read their own namespace state
+# and manage their own logs (for MLflow artifact tracking)
+# -----------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ml-platform-workload
+  namespace: ml-platform
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, configmaps]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [get, list, watch, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ml-platform-workload-binding
+  namespace: ml-platform
+subjects:
+  - kind: ServiceAccount
+    name: ml-platform-sa
+    namespace: ml-platform
+roleRef:
+  kind: Role
+  name: ml-platform-workload
+  apiGroup: rbac.authorization.k8s.io
+---
+# -----------------------------------------------------------------------
+# ClusterRole for Argo CD to manage ml-platform resources
+# -----------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argocd-ml-platform-manager
+rules:
+  - apiGroups: ["", "apps", "batch", "networking.k8s.io", "autoscaling", "policy"]
+    resources:
+      - namespaces
+      - deployments
+      - services
+      - jobs
+      - cronjobs
+      - ingresses
+      - networkpolicies
+      - horizontalpodautoscalers
+      - poddisruptionbudgets
+      - persistentvolumeclaims
+      - serviceaccounts
+      - configmaps
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [argoproj.io]
+    resources: [rollouts, analysistemplates, analysisruns]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argocd-ml-platform-manager-binding
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd
+roleRef:
+  kind: ClusterRole
+  name: argocd-ml-platform-manager
+  apiGroup: rbac.authorization.k8s.io
