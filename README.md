@@ -6,37 +6,57 @@ A hands-on DevOps/MLOps portfolio project for building, deploying, monitoring, t
 
 - GPU-enabled Linux administration
 - Dockerized ML training and inference workloads
-- Kubernetes GPU scheduling with NVIDIA device plugin
-- EKS-ready cloud architecture
-- GitOps deployment with Argo CD
+- Kubernetes GPU scheduling with the NVIDIA device plugin, on separate CPU/GPU node groups
+- EKS cluster provisioned with Terraform, bootstrapped via eksctl
+- GitOps deployment with Argo CD (including progressive delivery via Argo Rollouts)
+- Node autoscaling with Karpenter (separate CPU and GPU NodePools)
 - CI/CD with GitHub Actions
-- Prometheus/Grafana observability
-- GPU monitoring with NVIDIA DCGM Exporter
-- Security controls: RBAC, NetworkPolicy, Secrets, image scanning
-- Incident response runbooks for GPU, Kubernetes, Docker, networking, CPU, disk, and service failures
+- Prometheus/Grafana observability, GPU telemetry via NVIDIA DCGM Exporter, SLO-based alerting rules
+- Disaster recovery with Velero (scheduled backups + restore runbook)
+- Policy enforcement with OPA/Conftest (deny `:latest` tags, deny privileged containers, require resource limits) and OPA Gatekeeper admission control
+- Runtime security with Falco, plus RBAC, NetworkPolicy, Pod Security Standards, and External Secrets Operator for AWS Secrets Manager
+- MLflow for experiment tracking
+- 13 incident runbooks covering GPU, Kubernetes, Docker, networking, autoscaling, secrets drift, and disaster recovery scenarios
+
+## Key Design Decisions
+
+| Decision | Reason |
+|---|---|
+| Separate CPU and GPU Karpenter NodePools | GPU nodes are expensive — only provision them for workloads that request `nvidia.com/gpu`, let CPU-only workloads (Argo CD, Prometheus, Grafana) scale on cheaper nodes |
+| Policy checks via Conftest in CI, Gatekeeper at admission | Catch bad manifests (`:latest` tags, missing resource limits, privileged containers) before they merge, then enforce the same rules again at the cluster boundary as defense in depth |
+| External Secrets Operator over plain Kubernetes Secrets | Secrets live in AWS Secrets Manager, not in Git or etcd in plaintext |
+| Argo Rollouts instead of a plain Deployment for inference | Enables canary/progressive rollout with a documented rollback runbook, rather than an instant full replace |
+| Velero scheduled backups | Cluster state and PVs are recoverable without re-running every manifest by hand |
 
 ## Repository Structure
 
 ```text
 .
-├── architecture/
-├── docs/
+├── architecture/         # ARCHITECTURE.md — component diagram
+├── docs/                 # Step-by-step guide, incident report template
 ├── docker/
-│   ├── inference-api/
-│   └── training-app/
+│   ├── inference-api/    # FastAPI-style inference service
+│   └── training-app/     # Training job container
 ├── gitops/
-│   └── argocd-apps/
+│   └── argocd-apps/      # Argo CD Application manifests
 ├── infrastructure/
-│   └── terraform-eks/
+│   ├── terraform-eks/    # EKS cluster (Terraform + eksctl bootstrap)
+│   └── iam/              # IRSA policies: External Secrets, Karpenter, Velero
 ├── k8s/
-│   ├── apps/
-│   ├── gpu/
-│   ├── monitoring/
+│   ├── apps/             # Training job, inference deployment/service
+│   ├── autoscaling/      # Karpenter NodePools (CPU/GPU), HPA, VPA, PDB
+│   ├── dr/               # Velero backup schedule + restore
+│   ├── gpu/              # NVIDIA device plugin, GPU test pod
+│   ├── ha/               # Topology spread constraints
+│   ├── mlops/            # Argo Rollouts, MLflow
+│   ├── monitoring/       # DCGM exporter, Grafana dashboards, SLO rules
 │   ├── namespaces/
-│   └── security/
-├── runbooks/
-├── scripts/
-├── tests/
+│   ├── secrets/          # External Secrets Operator + AWS SecretStore
+│   └── security/         # Falco, Gatekeeper, NetworkPolicy, RBAC, PSS
+├── ci/conftest/          # OPA policy checks run in CI
+├── runbooks/             # 13 incident runbooks
+├── scripts/              # Setup + health-check scripts (01-07)
+├── tests/                # Inference contract test
 └── .github/workflows/
 ```
 
@@ -60,7 +80,7 @@ A hands-on DevOps/MLOps portfolio project for building, deploying, monitoring, t
 sudo apt update && sudo apt upgrade -y
 sudo apt install -y git curl wget unzip jq vim htop net-tools python3 python3-pip python3-venv make
 
-git clone https://github.com/YOUR_USERNAME/gpu-mlops-devops-platform.git
+git clone https://github.com/gkoufie1/gpu-mlops-devops-platform.git
 cd gpu-mlops-devops-platform
 chmod +x scripts/*.sh
 ./scripts/01_install_base_tools.sh
